@@ -1,0 +1,69 @@
+name: Build Physics Mind 3D APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container:
+      image: barichello/godot-ci:4.3
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Godot
+        run: |
+          mkdir -p ~/.config
+          mkdir -p ~/.local/share/godot/export_templates
+          mv /root/.config/godot ~/.config/godot
+          mv /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/4.3.stable
+
+      - name: Extract Game
+        run: |
+          unzip -o PHYSICS_MIND_3D_Godot_Project.zip -d extracted
+
+      - name: Create Android Preset
+        run: |
+          cd extracted/physics_mind_3d
+          cat > export_presets.cfg <<'EOF'
+          [preset.0]
+          name="Android"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/physics_mind_3d.apk"
+
+          [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          package/unique_name="com.example.physicsmind3d"
+          package/name="Physics Mind 3D"
+          version/code=1
+          version/name="1.0"
+          EOF
+
+      - name: Build APK
+        run: |
+          cd extracted/physics_mind_3d
+          godot --headless --editor --path . --import
+          mkdir -p build
+          godot --headless --path . --export-debug "Android" build/physics_mind_3d.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Physics-Mind-3D-APK
+          path: extracted/physics_mind_3d/build/physics_mind_3d.apk
+          
