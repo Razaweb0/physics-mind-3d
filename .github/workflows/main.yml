@@ -1,7 +1,113 @@
-      - name: Install Godot Export Templates
+name: Build Physics Mind 3D APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+      - name: Install Godot 4.3
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          sudo install -m 0755 Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+
+      - name: Install Godot 4.3 export templates
         run: |
           mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
           wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
-          unzip -q Godot_v4.3-stable_export_templates.tpz
-          cp -r templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
-          rm -rf templates Godot_v4.3-stable_export_templates.tpz
+          unzip -q Godot_v4.3-stable_export_templates.tpz -d godot_templates
+          cp -a godot_templates/templates/. "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+
+      - name: Extract game project
+        run: |
+          ZIP_FILE="PHYSICS MIND 3D Godot Project.zip"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: $ZIP_FILE was not found in the repository root."
+            echo "Upload your Godot project ZIP to the root of this GitHub repository."
+            exit 1
+          fi
+          mkdir -p extracted
+          unzip -o "$ZIP_FILE" -d extracted
+          PROJECT_FILE="$(find extracted -name project.godot -print -quit)"
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: project.godot was not found inside the ZIP."
+            exit 1
+          fi
+          echo "GODOT_PROJECT_DIR=$(dirname "$PROJECT_FILE")" >> "$GITHUB_ENV"
+
+      - name: Configure Android export preset
+        run: |
+          cat > "$GODOT_PROJECT_DIR/export_presets.cfg" <<'EOF'
+          [preset.0]
+          name="Android"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/physics_mind_3d.apk"
+
+          [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          gradle_build/export_format=0
+          gradle_build/min_sdk=23
+          gradle_build/target_sdk=34
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          package/unique_name="com.example.physicsmind3d"
+          package/name="Physics Mind 3D"
+          version/code=1
+          version/name="1.0"
+          EOF
+
+      - name: Import Godot project
+        run: |
+          godot --headless --editor --path "$GODOT_PROJECT_DIR" --import
+
+      - name: Build Android APK
+        run: |
+          cd "$GODOT_PROJECT_DIR"
+          mkdir -p build
+          godot --headless --path . --export-debug "Android" build/physics_mind_3d.apk
+          test -s build/physics_mind_3d.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Physics-Mind-3D-APK
+          path: ${{ env.GODOT_PROJECT_DIR }}/build/physics_mind_3d.apk
+          if-no-files-found: error
+          retention-days: 7
+          
